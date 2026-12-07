@@ -202,8 +202,8 @@ const KAT = ['GURU','T1','T2','T3','T4','T5','LAIN'];
 const NAMA_KAT = {GURU:'Guru dan Staf',T1:'Tingkatan 1',T2:'Tingkatan 2',T3:'Tingkatan 3',T4:'Tingkatan 4',T5:'Tingkatan 5',LAIN:'Lain-lain / Alumni'};
 const KAT_NAIK = {T1:'T2',T2:'T3',T3:'T4',T4:'T5',T5:'LAIN',GURU:'GURU',LAIN:'LAIN'};
 const ASAL2025 = {GURU:{awal:87,baru:5,keluar:7,akhir:85},T5:{awal:138,baru:0,keluar:138,akhir:0},T4:{awal:143,baru:0,keluar:0,akhir:143},T3:{awal:134,baru:0,keluar:0,akhir:134},T2:{awal:142,baru:0,keluar:0,akhir:142},T1:{awal:0,baru:149,keluar:0,akhir:149}};
-const TETAPAN_ASAL = {namaKoperasi:'KOPERASI MRSM SULTAN AZLAN SHAH KUALA KANGSAR BERHAD',tahunSemasa:2026,kadarGuru:20,kadarPelajar:20,asasDividen:'b1',fiGuru:10,fiPelajar:2,sahamPelajar:20,tahunKunci:'2025',penyedia:'',pengesah:''};
-const KET_TETAPAN = {namaKoperasi:'Tajuk laporan',tahunSemasa:'Tahun lalai dipaparkan',kadarGuru:'Kadar dividen Guru & Staf (%)',kadarPelajar:'Kadar dividen Pelajar (%) — semak dengan lembaga',asasDividen:'Asas dividen: b1 = modal 30 Jun, b2 = modal 31 Dis',fiGuru:'Fi masuk Guru & Staf (RM)',fiPelajar:'Fi masuk Pelajar (RM)',sahamPelajar:'Modal syer permulaan Pelajar (RM)',tahunKunci:'Tahun dikunci (diaudit), pisah dengan koma',penyedia:'Nama penyedia laporan',pengesah:'Nama pengesah'};
+const TETAPAN_ASAL = {namaKoperasi:'KOPERASI MRSM SULTAN AZLAN SHAH KUALA KANGSAR BERHAD',tahunSemasa:2026,kadarGuru:20,kadarPelajar:10,kadarTahun:'{"2025":{"guru":20,"pelajar":10},"2026":{"guru":20,"pelajar":10}}',asasDividen:'b1',fiGuru:10,fiPelajar:2,sahamPelajar:20,tahunKunci:'2025',penyedia:'',pengesah:''};
+const KET_TETAPAN = {namaKoperasi:'Tajuk laporan',tahunSemasa:'Tahun lalai dipaparkan',kadarGuru:'Kadar dividen Guru & Staf (%) — lalai',kadarPelajar:'Kadar dividen Pelajar (%) — lalai',kadarTahun:'Kadar dividen mengikut tahun',asasDividen:'Asas dividen: b1 = modal 30 Jun, b2 = modal 31 Dis',fiGuru:'Fi masuk Guru & Staf (RM)',fiPelajar:'Fi masuk Pelajar (RM)',sahamPelajar:'Modal syer permulaan Pelajar (RM)',tahunKunci:'Tahun dikunci (diaudit), pisah dengan koma',penyedia:'Nama penyedia laporan',pengesah:'Nama pengesah'};
 
 /* URL /exec Web App Apps Script — diisi semasa pemasangan (kosong = mod draf tempatan). */
 const API_URL = 'https://script.google.com/macros/s/AKfycbzvSPh1DF11hHCBOJssppNRjN6GrogKLP8YaL7qjSZtk2XoYzfTMNvLn_skBU7-r5Pnzw/exec';
@@ -221,11 +221,19 @@ const penulis = () => S.user && (S.user.peranan === 'ADMIN' || S.user.peranan ==
 const admin = () => S.user && S.user.peranan === 'ADMIN';
 const dikunci = t => String(S.tetapan.tahunKunci || '').split(',').map(x => x.trim()).filter(Boolean).indexOf(String(t)) >= 0;
 function toast(m, ral){const t=$('toast');t.textContent=m;t.className=ral?'ral':'';t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',ral?5000:2600);}
+function kadarJadual(c){ try { const o = JSON.parse(c.kadarTahun || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; } }
+/* Kadar bagi tahun & kategori: tahun tepat; jika tiada, guna tahun terdekat sebelumnya; jika tiada juga, kadar lalai. */
+function kadarTh(c, tahun, kat){
+  const j = kadarJadual(c), f = kat === 'GURU' ? 'guru' : 'pelajar', t = Number(tahun);
+  const ada = Object.keys(j).map(Number).filter(y => j[y] && j[y][f] !== '' && j[y][f] != null && isFinite(Number(j[y][f]))).sort((a, b) => a - b);
+  let y = ada.filter(v => v <= t).pop(); if (y == null) y = ada[0];
+  return y != null ? Number(j[y][f]) : (Number(kat === 'GURU' ? c.kadarGuru : c.kadarPelajar) || 0);
+}
 function kira(r){
   const c = S.tetapan;
   ['fi','awal','t1','k1','t2','k2'].forEach(k => r[k] = bulat(r[k]));
   r.b1 = bulat(r.awal + r.t1 - r.k1); r.b2 = bulat(r.b1 + r.t2 - r.k2);
-  const kadar = Number(r.kat === 'GURU' ? c.kadarGuru : c.kadarPelajar) || 0;
+  const kadar = kadarTh(c, r.tahun, r.kat);
   r.div = Math.round((c.asasDividen === 'b2' ? r.b2 : r.b1) * kadar) / 100;
   return r;
 }
@@ -363,6 +371,7 @@ function tutupMenu(){ $('sisi').classList.remove('buka'); $('tirai').classList.r
 $('bMenu').onclick = () => { $('sisi').classList.add('buka'); $('tirai').classList.add('buka'); };
 $('tirai').onclick = tutupMenu;
 function render(){
+  S.saham.forEach(kira);
   const tab = senaraiTab(), pecah = admin() ? tab.length - 2 : -1;
   $('nav').innerHTML = '<div class="tajuk">Menu</div>' + tab.map(([k, n], i) => (i === pecah ? '<div class="tajuk">Pentadbiran</div>' : '') + '<button data-t="' + k + '" class="' + (S.tab === k ? 'aktif' : '') + '">' + IKON[k] + '<span>' + n + '</span></button>').join('');
   $('nav').querySelectorAll('button').forEach(b => b.onclick = () => { S.tab = b.dataset.t; S.hal = 1; tutupMenu(); render(); window.scrollTo(0, 0); });
@@ -421,7 +430,7 @@ function vRingkasan(){
       '<div class="kp biru"><div class="ik">' + IK.rm + '</div><div><small>Modal Syer 31 Dis</small><b>RM ' + rm(J.b2) + '</b>' + deltaCip(J.b2, JL && JL.b2) + '</div></div>' +
       '<div class="kp teal"><div class="ik">' + IK.org + '</div><div><small>Anggota Aktif</small><b>' + bil(J.akhirN) + '</b>' + deltaCip(J.akhirN, JL && JL.akhirN, 'bil') + '</div></div>' +
       '<div class="kp hijau"><div class="ik">' + IK.naik + '</div><div><small>Tambahan Saham Setahun</small><b>RM ' + rm(J.t1 + J.t2) + '</b><span class="delta">Fi masuk RM ' + rm(J.fi) + ' · keluar RM ' + rm(J.k1 + J.k2) + '</span></div></div>' +
-      '<div class="kp ungu"><div class="ik">' + IK.div + '</div><div><small>Dividen Dicadangkan</small><b>RM ' + rm(J.div) + '</b><span class="delta">Guru ' + S.tetapan.kadarGuru + '% · Pelajar ' + S.tetapan.kadarPelajar + '%</span></div></div>' +
+      '<div class="kp ungu"><div class="ik">' + IK.div + '</div><div><small>Dividen Dicadangkan</small><b>RM ' + rm(J.div) + '</b><span class="delta">' + S.tahun + ': Guru ' + kadarTh(S.tetapan, S.tahun, 'GURU') + '% · Pelajar ' + kadarTh(S.tetapan, S.tahun, 'T1') + '%</span></div></div>' +
     '</div>' +
     '<div class="grid-carta"><div class="kad"><h2>Modal Syer 31 Dis mengikut Kategori (RM)</h2>' + carta_bar(per) + '</div>' +
       '<div class="kad"><h2>Trend Modal Syer 31 Dis (RM)</h2>' + carta_garis(trend) + '</div></div>' +
@@ -555,16 +564,16 @@ function cetakPenyata(r){
 
 /* ============ Dividen ============ */
 function vDividen(){
-  const rek = rekodTahun(S.tahun), kg = Number(S.tetapan.kadarGuru), kp = Number(S.tetapan.kadarPelajar);
+  const rek = rekodTahun(S.tahun), kg = kadarTh(S.tetapan, S.tahun, 'GURU'), kp = kadarTh(S.tetapan, S.tahun, 'T1'), kgN = kadarTh(S.tetapan, S.tahun + 1, 'GURU'), kpN = kadarTh(S.tetapan, S.tahun + 1, 'T1');
   const asasN = S.tetapan.asasDividen === 'b2' ? 'modal 31 Dis' : 'modal 30 Jun';
   const per = KAT.map(k => [k, jumlah(rek.filter(x => x.kat === k))]).filter(([k, j]) => j.n), J = jumlah(rek);
   const kel = rek.filter(r => r.b2 <= 0 && r.div > 0), jKel = bulat(kel.reduce((a, r) => a + r.div, 0));
-  const tNanti = bulat(rek.reduce((a, r) => a + r.t2, 0)), dNanti = bulat(rek.reduce((a, r) => a + r.t2 * (r.kat === 'GURU' ? kg : kp) / 100, 0));
+  const tNanti = bulat(rek.reduce((a, r) => a + r.t2, 0)), dNanti = bulat(rek.reduce((a, r) => a + r.t2 * (r.kat === 'GURU' ? kgN : kpN) / 100, 0));
   $('utama').innerHTML = '<div class="kad"><h2>Dividen dicadangkan — tahun ' + S.tahun + '</h2><div class="audit ok" style="margin-bottom:14px"><b>Dasar kelayakan dividen (modal pada 30 Jun)</b><ul><li>Saham ditambah <b>sehingga 30 Jun ' + S.tahun + '</b> layak dividen tahun ' + S.tahun + '.</li><li>Saham ditambah <b>selepas 30 Jun</b> layak dividen tahun ' + (S.tahun + 1) + '.</li><li>Pengeluaran <b>sebelum / pada 30 Jun</b> — tiada dividen tahun itu; pengeluaran selepas 30 Jun — dividen tahun itu masih diterima (atas modal 30 Jun).</li></ul></div><p style="margin:0 0 12px;color:var(--redup)">Kadar: Guru &amp; Staf ' + kg + '%, Pelajar ' + kp + '% atas ' + asasN + '. Cadangan sahaja — tertakluk kepada kelulusan Mesyuarat Agung.</p><div class="skrol"><table><thead><tr><th class="k">Kategori</th><th>Anggota</th><th>Asas dividen (RM)</th><th>Kadar</th><th>Dividen (RM)</th></tr></thead><tbody>' +
     per.map(([k, j]) => '<tr><td class="k">' + NAMA_KAT[k] + '</td><td>' + bil(j.n) + '</td><td>' + rm(S.tetapan.asasDividen === 'b2' ? j.b2 : j.b1) + '</td><td>' + (k === 'GURU' ? kg : kp) + '%</td><td>' + rm(j.div) + '</td></tr>').join('') +
     '<tr class="jml"><td class="k">JUMLAH</td><td>' + bil(J.n) + '</td><td>' + rm(S.tetapan.asasDividen === 'b2' ? J.b2 : J.b1) + '</td><td></td><td>' + rm(J.div) + '</td></tr></tbody></table></div></div>' +
     (kel.length ? '<div class="audit ok"><b>Anggota keluar selepas 30 Jun</b>' + kel.length + ' anggota mengeluarkan seluruh saham selepas 30 Jun ' + S.tahun + ' dan masih menerima dividen RM ' + rm(jKel) + ' mengikut dasar di atas.</div>' : '') +
-    (tNanti > 0 ? '<div class="audit"><b>Tambahan selepas 30 Jun — dividen tahun ' + (S.tahun + 1) + '</b>Saham tambahan RM ' + rm(tNanti) + ' ditambah selepas 30 Jun ' + S.tahun + '; layak dividen tahun ' + (S.tahun + 1) + ' (anggaran RM ' + rm(dNanti) + ' pada kadar semasa).</div>' : '') +
+    (tNanti > 0 ? '<div class="audit"><b>Tambahan selepas 30 Jun — dividen tahun ' + (S.tahun + 1) + '</b>Saham tambahan RM ' + rm(tNanti) + ' ditambah selepas 30 Jun ' + S.tahun + '; layak dividen tahun ' + (S.tahun + 1) + ' (anggaran RM ' + rm(dNanti) + ' pada kadar tahun ' + (S.tahun + 1) + ').</div>' : '') +
     '<div class="tindak"><button class="btn" id="bCsvDiv">Eksport CSV (senarai dividen)</button></div>';
   $('bCsvDiv').onclick = () => csv([['Kategori','No. Anggota','Nama','Modal 30 Jun','Modal 31 Dis','Dividen']].concat(rek.sort((a, b) => KAT.indexOf(a.kat) - KAT.indexOf(b.kat) || a.bil - b.bil).map(r => [NAMA_KAT[r.kat], r.no, r.nama, r.b1, r.b2, r.div])), 'dividen-' + S.tahun + '.csv');
 }
@@ -605,18 +614,30 @@ function vAudit(){
 }
 
 /* ============ Tetapan & Log (ADMIN) ============ */
+function senaraiTahunKadar(){ return [...new Set(tahunSenarai().concat(Object.keys(kadarJadual(S.tetapan)).map(Number)).concat([Number(S.tetapan.tahunSemasa)]).filter(Boolean))].sort((a, b) => b - a); }
 function vTetapan(){
   const t = S.tetapan, th = tahunSenarai();
   $('utama').innerHTML = '<div class="kad"><h2>Tetapan</h2><div class="grid2">' +
-    Object.keys(TETAPAN_ASAL).map(k => '<div' + (k === 'namaKoperasi' || k === 'tahunKunci' ? ' class="penuh"' : '') + '><label for="t_' + k + '">' + esc(KET_TETAPAN[k]) + '</label>' + (k === 'asasDividen' ? '<select id="t_' + k + '"><option value="b1"' + (t[k] === 'b1' ? ' selected' : '') + '>Modal 30 Jun (b1)</option><option value="b2"' + (t[k] === 'b2' ? ' selected' : '') + '>Modal 31 Dis (b2)</option></select>' : '<input id="t_' + k + '" value="' + esc(t[k]) + '">') + '</div>').join('') +
+    Object.keys(TETAPAN_ASAL).filter(k => k !== 'kadarTahun' && k !== 'kadarGuru' && k !== 'kadarPelajar').map(k => '<div' + (k === 'namaKoperasi' || k === 'tahunKunci' ? ' class="penuh"' : '') + '><label for="t_' + k + '">' + esc(KET_TETAPAN[k]) + '</label>' + (k === 'asasDividen' ? '<select id="t_' + k + '"><option value="b1"' + (t[k] === 'b1' ? ' selected' : '') + '>Modal 30 Jun (b1)</option><option value="b2"' + (t[k] === 'b2' ? ' selected' : '') + '>Modal 31 Dis (b2)</option></select>' : '<input id="t_' + k + '" value="' + esc(t[k]) + '">') + '</div>').join('') +
+    '<div class="penuh"><label>Kadar dividen mengikut tahun (%) — semak dengan lembaga</label><div class="skrol"><table id="tKadar"><thead><tr><th class="k">Tahun</th><th>Guru &amp; Staf (%)</th><th>Pelajar (%)</th></tr></thead><tbody>' + senaraiTahunKadar().map(y => '<tr data-y="' + y + '"><td class="k">' + y + '</td><td><input class="kg" type="number" step="0.01" min="0" value="' + kadarTh(t, y, 'GURU') + '"></td><td><input class="kp" type="number" step="0.01" min="0" value="' + kadarTh(t, y, 'T1') + '"></td></tr>').join('') + '</tbody></table></div><div class="baris-btn" style="justify-content:flex-start;margin-top:8px"><input id="kTahunBaru" type="number" placeholder="Tahun baharu, cth. 2027" style="max-width:200px"><button class="btn" id="kTambah" type="button">Tambah tahun</button></div></div>' +
     '</div><div class="ralat" id="tRal" hidden></div><div class="baris-btn"><button class="btn pri" id="tSimpan">Simpan tetapan</button></div></div>' +
     '<div class="kad"><h2>Salin tahun sebelumnya</h2><p style="margin:0 0 10px;color:var(--redup)">Mencipta tahun baharu daripada tahun terdahulu: modal 31 Dis menjadi modal 1 Jan, anggota berbaki sifar tidak disalin, tingkatan naik satu tahap. Tahun sedia ada: <b>' + th.slice().reverse().join(', ') + '</b>.</p><div class="grid2"><div><label for="sSumber">Salin daripada</label><select id="sSumber">' + th.map(y => '<option value="' + y + '">' + y + '</option>').join('') + '</select></div><div><label for="tNew">Ke tahun (baharu)</label><input id="tNew" type="number" value="' + ((th[0] || 2025) + 1) + '"></div><div class="penuh"><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--teks)"><input type="checkbox" id="sT5" checked style="width:auto;min-height:0"> Tingkatan 5 telah tamat pengajian dan mengeluarkan seluruh saham (tidak dibawa ke tahun baharu)</label></div></div><div class="baris-btn"><button class="btn pri" id="tBuka">Salin tahun</button></div></div>' +
     '<div class="kad"><h2>Pengguna</h2><div id="tPeng" class="skrol"><div class="kosong-m">Memuatkan…</div></div></div>' +
     '<div class="kad"><h2>Pangkalan data</h2><p style="margin:0;color:var(--redup)">' + (MOD_SHEET ? 'Data disimpan dalam Google Sheet milik akaun pemasang.' : 'Mod draf: data dalam pelayar ini sahaja.') + '</p>' + (S.sheetUrl ? '<p><a href="' + esc(S.sheetUrl) + '" target="_blank" rel="noopener">Buka Google Sheet</a></p>' : '') + (!MOD_SHEET ? '<div class="baris-btn" style="justify-content:flex-start"><button class="btn bhy" id="tSemula">Set semula data draf</button></div>' : '') + '</div>';
   muatPengguna();
   $('tSimpan').onclick = async () => {
-    const o = {}; Object.keys(TETAPAN_ASAL).forEach(k => o[k] = $('t_' + k).value);
-    try { const h = await api('simpanTetapan', o); S.tetapan = Object.assign({}, TETAPAN_ASAL, h.tetapan); if (h.saham) S.saham = h.saham; toast('Tetapan disimpan.'); isiTahun(); vTetapan(); } catch (e) { $('tRal').hidden = false; $('tRal').textContent = e.message; }
+    const o = {}; Object.keys(TETAPAN_ASAL).forEach(k => { if ($('t_' + k)) o[k] = $('t_' + k).value; });
+    const kj = {}; document.querySelectorAll('#tKadar tbody tr').forEach(tr => { kj[tr.dataset.y] = {guru:Number(tr.querySelector('.kg').value) || 0, pelajar:Number(tr.querySelector('.kp').value) || 0}; });
+    o.kadarTahun = JSON.stringify(kj);
+    const yy = Object.keys(kj).map(Number).sort((a, b) => b - a)[0]; if (yy != null) { o.kadarGuru = kj[yy].guru; o.kadarPelajar = kj[yy].pelajar; }
+    try { const h = await api('simpanTetapan', o); S.tetapan = Object.assign({}, TETAPAN_ASAL, h.tetapan); if (h.saham) S.saham = h.saham; S.saham.forEach(kira); if (h.tetapan && h.tetapan.kadarTahun == null) toast('Tetapan disimpan, tetapi pelayan belum menyokong kadar mengikut tahun (kemas kini skrip Apps Script).', true); else toast('Tetapan disimpan.'); isiTahun(); vTetapan(); } catch (e) { $('tRal').hidden = false; $('tRal').textContent = e.message; }
+  };
+  $('kTambah').onclick = () => {
+    const y = Math.round(Number($('kTahunBaru').value)); if (!(y >= 2000 && y <= 2100)) { toast('Masukkan tahun yang sah.', true); return; }
+    if (document.querySelector('#tKadar tr[data-y="' + y + '"]')) { toast('Tahun ' + y + ' sudah ada.', true); return; }
+    const kj = {}; document.querySelectorAll('#tKadar tbody tr').forEach(tr => { kj[tr.dataset.y] = {guru:tr.querySelector('.kg').value, pelajar:tr.querySelector('.kp').value}; });
+    kj[y] = {guru:kadarTh(S.tetapan, y, 'GURU'), pelajar:kadarTh(S.tetapan, y, 'T1')};
+    S.tetapan.kadarTahun = JSON.stringify(kj); vTetapan();
   };
   $('tBuka').onclick = async () => {
     const y = +$('tNew').value, sm = +$('sSumber').value; if (!confirm('Salin tahun ' + sm + ' ke tahun ' + y + '? Modal 31 Dis ' + sm + ' menjadi modal 1 Jan ' + y + '.')) return;
