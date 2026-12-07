@@ -209,7 +209,7 @@ const KET_TETAPAN = {namaKoperasi:'Tajuk laporan',tahunSemasa:'Tahun lalai dipap
 const API_URL = 'https://script.google.com/macros/s/AKfycbzvSPh1DF11hHCBOJssppNRjN6GrogKLP8YaL7qjSZtk2XoYzfTMNvLn_skBU7-r5Pnzw/exec';
 const MOD_SHEET = !!API_URL;
 const TOK_KEY = 'esaham_tok';
-const S = {saham:[],tetapan:Object.assign({},TETAPAN_ASAL),user:null,token:null,tahun:2025,tab:'ringkasan',kat:'SEMUA',q:'',status:'SEMUA',hal:1,dkat:'SEMUA',pq:'',sheetUrl:'',log:null};
+const S = {saham:[],tetapan:Object.assign({},TETAPAN_ASAL),user:null,token:null,tahun:2025,tab:'ringkasan',kat:'SEMUA',q:'',status:'SEMUA',ahli:'SEMUA',hal:1,dkat:'SEMUA',pq:'',sheetUrl:'',log:null};
 const $ = id => document.getElementById(id);
 
 /* ============ Pembantu ============ */
@@ -243,6 +243,9 @@ function status(r){
   if (r.t1 || r.t2 || r.k1 || r.k2) return 'berubah';
   return 'aktif';
 }
+const ALASAN = {PINDAH:'Pindah', BERHENTI:'Berhenti', LAIN:'Lain-lain'};
+const tidakAktif = r => r.aktif === 'TIDAK';
+const tkh = d => { if (!d) return '–'; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d)); return m ? m[3] + '/' + m[2] + '/' + m[1] : esc(d); };
 const CIP = {keluar:'<span class="cip keluar">Keluar</span>',baru:'<span class="cip baru">Baharu</span>',berubah:'<span class="cip amaran">Berubah</span>',aktif:'<span class="cip">Aktif</span>'};
 const rekodTahun = t => S.saham.filter(x => x.tahun === t);
 const tahunSenarai = () => [...new Set(S.saham.map(x => x.tahun))].sort((a,b) => b - a);
@@ -300,6 +303,7 @@ const LOCAL = {
     if (String(d.tetapan.tahunKunci).split(',').map(x => x.trim()).indexOf(String(r.tahun)) >= 0) throw new Error('Tahun ' + r.tahun + ' dikunci (telah diaudit). ADMIN boleh buka kunci di Tetapan.');
     r.nama = String(r.nama || '').replace(/\s+/g,' ').trim(); r.no = String(r.no || '').trim();
     if (!r.nama || !r.no) throw new Error('Nama dan No. Anggota wajib diisi.');
+    r.aktif = r.aktif === 'TIDAK' ? 'TIDAK' : 'YA'; if (r.aktif === 'YA') { r.alasan = ''; r.tarikhTamat = ''; }
     ['fi','awal','t1','k1','t2','k2'].forEach(k => { r[k] = bulat(r[k]); if (r[k] < 0) throw new Error('Nilai tidak boleh negatif.'); });
     if (r.k1 > r.awal + r.t1 + .001) throw new Error('Pengeluaran 30 Jun melebihi modal tersedia.');
     if (r.k2 > r.awal + r.t1 - r.k1 + r.t2 + .001) throw new Error('Pengeluaran 31 Dis melebihi modal tersedia.');
@@ -316,7 +320,7 @@ const LOCAL = {
     if (!(sumber < t)) throw new Error('Tahun sumber mesti lebih awal daripada tahun sasaran.');
     if (d.saham.some(x => x.tahun === t)) throw new Error('Tahun ' + t + ' sudah wujud.');
     const asal = d.saham.filter(x => x.tahun === sumber); if (!asal.length) throw new Error('Tiada data tahun ' + sumber + '.');
-    const kb = {}; const baru = asal.filter(x => x.b2 > 0 && !(t5Keluar !== false && x.kat === 'T5')).map((x, i) => { const k = KAT_NAIK[x.kat] || x.kat; kb[k] = (kb[k] || 0) + 1; return kiraS({id:'L' + t + '_' + i, tahun:t, kat:k, bil:kb[k], no:x.no, nama:x.nama, fi:0, awal:x.b2, t1:0, k1:0, t2:0, k2:0, catatan:'', dikemaskini:'', oleh:'Draf'}, d.tetapan); });
+    const kb = {}; const baru = asal.filter(x => x.b2 > 0 && !(t5Keluar !== false && x.kat === 'T5')).map((x, i) => { const k = KAT_NAIK[x.kat] || x.kat; kb[k] = (kb[k] || 0) + 1; return kiraS({id:'L' + t + '_' + i, tahun:t, kat:k, bil:kb[k], no:x.no, nama:x.nama, fi:0, awal:x.b2, t1:0, k1:0, t2:0, k2:0, catatan:'', tarikhMasuk:x.tarikhMasuk || '', aktif:x.aktif === 'TIDAK' ? 'TIDAK' : 'YA', alasan:x.alasan || '', tarikhTamat:x.tarikhTamat || '', dikemaskini:'', oleh:'Draf'}, d.tetapan); });
     d.saham = d.saham.concat(baru); d.log.unshift([new Date().toLocaleString('ms-MY'), 'Draf', 'SALIN TAHUN', t + ' ← ' + sumber, baru.length + ' anggota']); LOCAL._simpan(); return {saham:d.saham, bil:baru.length};
   },
   simpanTetapan(t){ const d = LOCAL.d; Object.keys(TETAPAN_ASAL).forEach(k => { if (t[k] != null) d.tetapan[k] = typeof TETAPAN_ASAL[k] === 'number' ? Number(t[k]) || 0 : String(t[k]); }); d.saham.forEach(r => kiraS(r, d.tetapan)); LOCAL._simpan(); return {tetapan:d.tetapan, saham:d.saham}; },
@@ -460,7 +464,7 @@ function profil(){
 /* ============ Senarai ============ */
 function tapisSenarai(){
   const q = S.q.trim().toUpperCase();
-  return rekodTahun(S.tahun).filter(r => (S.kat === 'SEMUA' || r.kat === S.kat) && (S.status === 'SEMUA' || status(r) === S.status || (S.status === 'ada' && r.b2 > 0)) && (!q || r.nama.toUpperCase().indexOf(q) >= 0 || r.no.toUpperCase().indexOf(q) >= 0))
+  return rekodTahun(S.tahun).filter(r => (S.kat === 'SEMUA' || r.kat === S.kat) && (S.status === 'SEMUA' || status(r) === S.status || (S.status === 'ada' && r.b2 > 0)) && (S.ahli === 'SEMUA' || (S.ahli === 'TIDAK') === tidakAktif(r)) && (!q || r.nama.toUpperCase().indexOf(q) >= 0 || r.no.toUpperCase().indexOf(q) >= 0))
     .sort((a, b) => KAT.indexOf(a.kat) - KAT.indexOf(b.kat) || a.bil - b.bil);
 }
 function vSenarai(){
@@ -470,20 +474,22 @@ function vSenarai(){
     '<div class="kad"><div class="tapis">' +
       '<div><label for="fKat">Kategori</label><select id="fKat"><option value="SEMUA">Semua</option>' + KAT.map(k => '<option value="' + k + '"' + (S.kat === k ? ' selected' : '') + '>' + NAMA_KAT[k] + '</option>').join('') + '</select></div>' +
       '<div><label for="fSt">Status</label><select id="fSt">' + [['SEMUA','Semua'],['ada','Ada baki 31 Dis'],['aktif','Aktif tanpa perubahan'],['berubah','Ada perubahan'],['baru','Anggota baharu'],['keluar','Keluar / baki sifar']].map(([v, n]) => '<option value="' + v + '"' + (S.status === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>' +
+      '<div><label for="fAh">Keahlian</label><select id="fAh">' + [['SEMUA','Semua'],['YA','Aktif'],['TIDAK','Tidak aktif']].map(([v, n]) => '<option value="' + v + '"' + (S.ahli === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>' +
       '<div style="grid-column:span 2"><label for="fQ">Cari nama / No. Anggota</label><input id="fQ" value="' + esc(S.q) + '" placeholder="cth. AK251059 atau nama"></div></div>' +
     '<div class="tindak">' + (penulis() ? '<button class="btn pri" id="bTambah"' + (dikunci(S.tahun) ? ' disabled title="Tahun dikunci"' : '') + '>+ Anggota baharu</button>' : '') + '<button class="btn" id="bCetakSen">Cetak senarai</button><button class="btn" id="bCsvSen">Eksport CSV</button>' +
     '<span style="margin-left:auto;align-self:center;color:var(--redup);font-size:14px">' + bil(dat.length) + ' rekod · Modal 31 Dis RM ' + rm(J.b2) + (dikunci(S.tahun) ? ' · 🔒 tahun dikunci' : '') + '</span></div>' +
-    '<div class="skrol"><table><thead><tr><th class="k">Bil</th><th class="k">No. Anggota</th><th class="k">Nama</th><th class="k">Kategori</th><th>Modal 1 Jan</th><th>Tambahan</th><th>Pengeluaran</th><th>Modal 31 Dis</th><th>Dividen</th><th class="k">Status</th></tr></thead><tbody>' +
-    (lalu.length ? lalu.map(r => '<tr class="klik" data-id="' + esc(r.id) + '"><td class="k">' + r.bil + '</td><td class="k">' + esc(r.no) + '</td><td class="nama">' + esc(r.nama) + '</td><td class="k">' + esc(NAMA_KAT[r.kat] || r.kat) + '</td><td>' + rm(r.awal) + '</td><td>' + rm(r.t1 + r.t2) + '</td><td>' + rm(r.k1 + r.k2) + '</td><td>' + rm(r.b2) + '</td><td>' + rm(r.div) + '</td><td class="k">' + CIP[status(r)] + '</td></tr>').join('') : '<tr><td colspan="10" class="kosong-m">Tiada rekod sepadan.</td></tr>') +
-    '<tr class="jml"><td class="k" colspan="4">JUMLAH (' + bil(dat.length) + ')</td><td>' + rm(J.awal) + '</td><td>' + rm(J.t1 + J.t2) + '</td><td>' + rm(J.k1 + J.k2) + '</td><td>' + rm(J.b2) + '</td><td>' + rm(J.div) + '</td><td></td></tr></tbody></table></div>' +
+    '<div class="skrol"><table><thead><tr><th class="k">Bil</th><th class="k">No. Anggota</th><th class="k">Nama</th><th class="k">Kategori</th><th>Modal 1 Jan</th><th>Tambahan</th><th>Pengeluaran</th><th>Modal 31 Dis</th><th>Dividen</th><th class="k">Status</th><th class="k">Tarikh masuk</th><th class="k">Keahlian</th></tr></thead><tbody>' +
+    (lalu.length ? lalu.map(r => '<tr class="klik" data-id="' + esc(r.id) + '"><td class="k">' + r.bil + '</td><td class="k">' + esc(r.no) + '</td><td class="nama">' + esc(r.nama) + '</td><td class="k">' + esc(NAMA_KAT[r.kat] || r.kat) + '</td><td>' + rm(r.awal) + '</td><td>' + rm(r.t1 + r.t2) + '</td><td>' + rm(r.k1 + r.k2) + '</td><td>' + rm(r.b2) + '</td><td>' + rm(r.div) + '</td><td class="k">' + CIP[status(r)] + '</td><td class="k">' + tkh(r.tarikhMasuk) + '</td><td class="k">' + (tidakAktif(r) ? '<span class="cip keluar" title="' + esc((ALASAN[r.alasan] || '') + (r.tarikhTamat ? ' · tamat ' + tkh(r.tarikhTamat) : '')) + '">Tidak aktif</span>' : '<span class="cip baru">Aktif</span>') + '</td></tr>').join('') : '<tr><td colspan="12" class="kosong-m">Tiada rekod sepadan.</td></tr>') +
+    '<tr class="jml"><td class="k" colspan="4">JUMLAH (' + bil(dat.length) + ')</td><td>' + rm(J.awal) + '</td><td>' + rm(J.t1 + J.t2) + '</td><td>' + rm(J.k1 + J.k2) + '</td><td>' + rm(J.b2) + '</td><td>' + rm(J.div) + '</td><td></td><td></td><td></td></tr></tbody></table></div>' +
     '<div class="pager"><button class="btn kecil" id="pSb"' + (hal <= 1 ? ' disabled' : '') + '>‹ Sebelum</button><span>Halaman ' + hal + ' / ' + Math.max(1, Math.ceil(dat.length / SAIZ)) + '</span><button class="btn kecil" id="pSt"' + (hal * SAIZ >= dat.length ? ' disabled' : '') + '>Seterusnya ›</button></div></div>';
   $('fKat').onchange = e => { S.kat = e.target.value; S.hal = 1; vSenarai(); };
+  $('fAh').onchange = e => { S.ahli = e.target.value; S.hal = 1; vSenarai(); };
   $('fSt').onchange = e => { S.status = e.target.value; S.hal = 1; vSenarai(); };
   let tm; $('fQ').oninput = e => { clearTimeout(tm); const v = e.target.value; tm = setTimeout(() => { S.q = v; S.hal = 1; vSenarai(); const f = $('fQ'); f.focus(); f.setSelectionRange(v.length, v.length); }, 250); };
   $('pSb').onclick = () => { S.hal = hal - 1; vSenarai(); }; $('pSt').onclick = () => { S.hal = hal + 1; vSenarai(); };
   if ($('bTambah')) $('bTambah').onclick = () => borang(null);
   $('bCetakSen').onclick = () => cetakSenarai(dat);
-  $('bCsvSen').onclick = () => csv([['Bil','No. Anggota','Nama','Kategori','Fi masuk','Modal 1 Jan','Tambahan 30 Jun','Pengeluaran 30 Jun','Modal 30 Jun','Tambahan 31 Dis','Pengeluaran 31 Dis','Modal 31 Dis','Dividen']].concat(dat.map(r => [r.bil, r.no, r.nama, NAMA_KAT[r.kat], r.fi, r.awal, r.t1, r.k1, r.b1, r.t2, r.k2, r.b2, r.div])), 'senarai-saham-' + S.tahun + '.csv');
+  $('bCsvSen').onclick = () => csv([['Bil','No. Anggota','Nama','Kategori','Fi masuk','Modal 1 Jan','Tambahan 30 Jun','Pengeluaran 30 Jun','Modal 30 Jun','Tambahan 31 Dis','Pengeluaran 31 Dis','Modal 31 Dis','Dividen','Tarikh masuk','Keahlian','Alasan','Tarikh tamat']].concat(dat.map(r => [r.bil, r.no, r.nama, NAMA_KAT[r.kat], r.fi, r.awal, r.t1, r.k1, r.b1, r.t2, r.k2, r.b2, r.div, r.tarikhMasuk || '', tidakAktif(r) ? 'Tidak aktif' : 'Aktif', tidakAktif(r) ? (ALASAN[r.alasan] || '') : '', tidakAktif(r) ? (r.tarikhTamat || '') : ''])), 'senarai-saham-' + S.tahun + '.csv');
   document.querySelectorAll('tr.klik').forEach(tr => tr.onclick = () => borang(S.saham.find(x => x.id === tr.dataset.id)));
 }
 
@@ -493,7 +499,7 @@ $('modal').addEventListener('mousedown', e => { if (e.target === $('modal')) tut
 document.addEventListener('keydown', e => { if (e.key === 'Escape') tutup(); });
 function borang(r){
   const baru = !r, kunci = dikunci(S.tahun) || !penulis();
-  const x = r ? Object.assign({}, r) : {id:'', tahun:S.tahun, kat:'T1', no:'', nama:'', fi:Number(S.tetapan.fiPelajar), awal:0, t1:Number(S.tetapan.sahamPelajar), k1:0, t2:0, k2:0, catatan:''};
+  const x = r ? Object.assign({}, r) : {id:'', tahun:S.tahun, kat:'T1', no:'', nama:'', fi:Number(S.tetapan.fiPelajar), awal:0, t1:Number(S.tetapan.sahamPelajar), k1:0, t2:0, k2:0, catatan:'', tarikhMasuk:'', aktif:'YA', alasan:'', tarikhTamat:''};
   const asas = x.dikemaskini || '';
   const f = (id, n, v, jenis, ro) => '<div><label for="' + id + '">' + n + '</label><input id="' + id + '" ' + (jenis === 'rm' ? 'type="number" step="0.01" min="0" inputmode="decimal"' : '') + ' value="' + esc(v) + '"' + (ro || kunci ? ' disabled' : '') + '></div>';
   $('dlg').innerHTML = '<h2>' + (baru ? 'Anggota baharu' : esc(x.nama)) + ' <span style="font-size:13px;color:var(--redup);font-weight:400">· Tahun ' + x.tahun + '</span></h2>' +
@@ -505,13 +511,17 @@ function borang(r){
       f('bFi', 'Fi masuk (RM)', x.fi, 'rm') + f('bAwal', 'Modal syer 1 Jan (RM)', x.awal, 'rm') +
       f('bT1', 'Tambahan 30 Jun (RM)', x.t1, 'rm') + f('bK1', 'Pengeluaran 30 Jun (RM)', x.k1, 'rm') +
       f('bT2', 'Tambahan 31 Dis (RM)', x.t2, 'rm') + f('bK2', 'Pengeluaran 31 Dis (RM)', x.k2, 'rm') +
+      '<div><label for="bTM">Tarikh masuk jadi ahli</label><input id="bTM" type="date" value="' + esc(String(x.tarikhMasuk || '').slice(0, 10)) + '"' + (kunci ? ' disabled' : '') + '></div>' +
+      '<div><label for="bAk">Keahlian</label><select id="bAk"' + (kunci ? ' disabled' : '') + '><option value="YA"' + (!tidakAktif(x) ? ' selected' : '') + '>Aktif</option><option value="TIDAK"' + (tidakAktif(x) ? ' selected' : '') + '>Tidak aktif</option></select></div>' +
+      '<div><label for="bAl">Alasan (pindah / berhenti)</label><select id="bAl"><option value="">— pilih —</option>' + Object.keys(ALASAN).map(k => '<option value="' + k + '"' + (x.alasan === k ? ' selected' : '') + '>' + ALASAN[k] + '</option>').join('') + '</select></div>' +
+      '<div><label for="bTT">Tarikh tamat jadi ahli</label><input id="bTT" type="date" value="' + esc(String(x.tarikhTamat || '').slice(0, 10)) + '"></div>' +
       '<div class="penuh"><label for="bCat">Catatan</label><input id="bCat" value="' + esc(x.catatan || '') + '"' + (kunci ? ' disabled' : '') + '></div>' +
     '</div><div class="kira" id="bKira"></div><div class="ralat" id="bRal" hidden></div>' +
     '<div class="baris-btn">' + (!baru && admin() && !kunci ? '<button class="btn bhy kiri" id="bPadam">Padam</button>' : '') +
       (!baru ? '<button class="btn" id="bPenyata">Penyata</button>' : '') + '<button class="btn" id="bTutup">Tutup</button>' + (!kunci ? '<button class="btn pri" id="bSimpan">Simpan</button>' : '') + '</div>';
   $('modal').classList.add('buka');
-  const baca = () => { const o = Object.assign({}, x, {nama:$('bNama').value, no:$('bNo').value, kat:$('bKat').value, fi:+$('bFi').value || 0, awal:+$('bAwal').value || 0, t1:+$('bT1').value || 0, k1:+$('bK1').value || 0, t2:+$('bT2').value || 0, k2:+$('bK2').value || 0, catatan:$('bCat').value}); return kira(o); };
-  const papar = () => { const o = baca(); const rl = o.k1 > o.awal + o.t1 + .001 ? 'Pengeluaran 30 Jun melebihi modal tersedia.' : (o.k2 > o.b1 + o.t2 + .001 ? 'Pengeluaran 31 Dis melebihi modal tersedia.' : ''); $('bKira').innerHTML = '<span>Modal 30 Jun: <b>RM ' + rm(o.b1) + '</b></span><span>Modal 31 Dis: <b>RM ' + rm(o.b2) + '</b></span><span>Dividen dicadangkan: <b>RM ' + rm(o.div) + '</b></span>'; $('bRal').hidden = !rl; $('bRal').textContent = rl; return !rl; };
+  const baca = () => { const o = Object.assign({}, x, {nama:$('bNama').value, no:$('bNo').value, kat:$('bKat').value, fi:+$('bFi').value || 0, awal:+$('bAwal').value || 0, t1:+$('bT1').value || 0, k1:+$('bK1').value || 0, t2:+$('bT2').value || 0, k2:+$('bK2').value || 0, catatan:$('bCat').value, tarikhMasuk:$('bTM').value, aktif:$('bAk').value, alasan:$('bAk').value === 'TIDAK' ? $('bAl').value : '', tarikhTamat:$('bAk').value === 'TIDAK' ? $('bTT').value : ''}); return kira(o); };
+  const papar = () => { const o = baca(); const tk = $('bAk').value === 'TIDAK'; $('bAl').disabled = $('bTT').disabled = !tk || kunci; const rl = tk && !o.alasan ? 'Sila pilih alasan (pindah / berhenti) bagi anggota tidak aktif.' : (tk && !o.tarikhTamat ? 'Sila isi tarikh tamat jadi ahli.' : (o.tarikhMasuk && o.tarikhTamat && o.tarikhTamat < o.tarikhMasuk ? 'Tarikh tamat tidak boleh sebelum tarikh masuk.' : (o.k1 > o.awal + o.t1 + .001 ? 'Pengeluaran 30 Jun melebihi modal tersedia.' : (o.k2 > o.b1 + o.t2 + .001 ? 'Pengeluaran 31 Dis melebihi modal tersedia.' : '')))); $('bKira').innerHTML = '<span>Modal 30 Jun: <b>RM ' + rm(o.b1) + '</b></span><span>Modal 31 Dis: <b>RM ' + rm(o.b2) + '</b></span><span>Dividen dicadangkan: <b>RM ' + rm(o.div) + '</b></span>'; $('bRal').hidden = !rl; $('bRal').textContent = rl; return !rl; };
   $('dlg').querySelectorAll('input,select').forEach(el => el.oninput = papar);
   if (baru) $('bKat').onchange = () => { const g = $('bKat').value === 'GURU'; $('bFi').value = g ? S.tetapan.fiGuru : S.tetapan.fiPelajar; $('bT1').value = g ? 0 : S.tetapan.sahamPelajar; papar(); };
   papar();
@@ -523,7 +533,8 @@ function borang(r){
     try {
       const h = await api('simpanSaham', o, {asas:asas});
       const i = S.saham.findIndex(z => z.id === h.rekod.id); if (i >= 0) S.saham[i] = h.rekod; else S.saham.push(h.rekod);
-      tutup(); toast('Disimpan.'); render();
+      const hilang = h.rekod && (h.rekod.aktif == null || (o.tarikhMasuk && !h.rekod.tarikhMasuk));
+      tutup(); if (hilang) toast('Disimpan, tetapi pelayan belum menyimpan tarikh masuk / keahlian (kemas kini skrip Apps Script).', true); else toast('Disimpan.'); render();
     } catch (e) { $('bSimpan').disabled = false; $('bRal').hidden = false; $('bRal').textContent = e.message; }
   };
 }
